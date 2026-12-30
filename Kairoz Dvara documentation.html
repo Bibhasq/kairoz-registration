@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Kairoz Dvara works</title>
+<meta name="claude:search" content="Technical documentation for the Kairoz Dvara smart door platform: the door unit on a Raspberry Pi, the FastAPI hub and the Flutter app. It explains the design principles, system architecture, data model, security and the main flows with diagrams, tables and timelines, like an engineering handbook.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f0,#101216);--ink:light-dark(#13161b,#eceae4);--soft:light-dark(#5b6170,#a3a8b3);--line:light-dark(#dedbd2,#2b2f37);--card:light-dark(#ffffff,#181b21);--acc:light-dark(#c2410c,#f08a4b);--accbg:light-dark(#fff1e8,#2a1a10);--ok:light-dark(#1f6b55,#4fb38f);--band:#13161b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.12;margin:0 0 .5em;font-weight:700}h2{font-size:clamp(26px,4vw,36px);letter-spacing:-.01em}h3{font-size:19px;margin-top:1.6em}
+p{margin:0 0 1em;max-width:70ch}a{color:var(--acc)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 clamp(16px,4vw,40px)}
+section{padding:56px 0;border-top:1px solid var(--line)}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere;font:14px/1.5 "JetBrains Mono",ui-monospace,monospace}
+html{scroll-padding-top:72px}
+table{border-collapse:collapse;width:100%;font-size:15px;background:var(--card);border-radius:14px;overflow:hidden}th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:600;font-size:13px;color:var(--soft)}
+figure{margin:24px 0}figcaption{color:var(--soft);font-size:14px;margin-top:10px;max-width:80ch}svg{max-width:100%;height:auto;display:block}
+@media(max-width:700px){figure{overflow-x:auto;-webkit-overflow-scrolling:touch}figure>svg[viewBox^="0 0 1180"]{min-width:820px;max-width:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.hero{background:var(--band);color:#eceae4;padding:48px 0 40px}
+.hero .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:40px;align-items:center}
+.hero h1{font-size:clamp(34px,5vw,52px);line-height:1.05;color:#fff}
+.hero p{color:#b8bdc7;font-size:17px}
+.hero .lead{color:#fff;font-size:19px}
+.mark{display:flex;gap:12px;align-items:center;margin-bottom:28px;color:#fff;font-weight:700}
+.mark span{width:40px;height:40px;border-radius:12px;background:#c2410c;display:grid;place-items:center}
+.hero svg{color:#eceae4}
+@media(max-width:900px){.hero .grid{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header class="hero">
+ <div class="wrap grid">
+  <div>
+   <div class="mark"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>Kairoz Dvara</div>
+   <h1>The door decides. The hub coordinates. The app answers.</h1>
+   <p class="lead">Kairoz Dvara is three parts: a door unit that recognises faces on the device itself, a hub in the cloud that keeps the record and reaches people, and one app for every home, school, gym and office a person looks after.</p>
+   <p>This handbook explains why it is built this way, how each part works inside, and what happens, step by step, when someone stands at the door. It describes the code as it is today and marks clearly what is still to be built.</p>
+  </div>
+  <figure style="margin:0">
+   <svg viewBox="0 0 640 400" role="img" aria-label="Architecture: the door unit talks to the hub over HTTPS and MQTT; the hub talks to the app over HTTPS and a WebSocket, and to phone, SMS and push services.">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+    <marker id="aho" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#f08a4b"/></marker></defs>
+    <g fill="none" stroke="currentColor" stroke-width="1.5">
+     <rect x="10" y="120" width="150" height="160" rx="14"/>
+     <rect x="245" y="70" width="170" height="260" rx="14" stroke="#f08a4b" stroke-width="2"/>
+     <rect x="500" y="120" width="130" height="160" rx="14"/>
+     <rect x="262" y="120" width="136" height="34" rx="8"/><rect x="262" y="162" width="64" height="34" rx="8"/><rect x="334" y="162" width="64" height="34" rx="8"/><rect x="262" y="204" width="136" height="34" rx="8"/>
+     <rect x="262" y="270" width="136" height="44" rx="8" stroke-dasharray="4 4"/>
+    </g>
+    <g fill="currentColor" font-family="Inter,sans-serif" font-size="13">
+     <text x="85" y="146" text-anchor="middle" font-weight="700" font-size="15">Door unit</text>
+     <text x="85" y="168" text-anchor="middle" opacity=".75">Raspberry Pi 5</text>
+     <text x="85" y="196" text-anchor="middle">camera · face AI</text><text x="85" y="216" text-anchor="middle">relay · buzzer</text><text x="85" y="236" text-anchor="middle">speaker · mic</text><text x="85" y="256" text-anchor="middle">local database</text>
+     <text x="330" y="96" text-anchor="middle" font-weight="700" font-size="15" fill="#f08a4b">Hub</text>
+     <text x="330" y="142" text-anchor="middle">FastAPI</text>
+     <text x="294" y="184" text-anchor="middle">Postgres</text><text x="366" y="184" text-anchor="middle">Redis</text>
+     <text x="330" y="226" text-anchor="middle">Mosquitto MQTT</text>
+     <text x="330" y="290" text-anchor="middle" font-size="12">Exotel · SMS · FCM</text><text x="330" y="305" text-anchor="middle" font-size="12" opacity=".75">outside services</text>
+     <text x="565" y="146" text-anchor="middle" font-weight="700" font-size="15">Dvara app</text>
+     <text x="565" y="168" text-anchor="middle" opacity=".75">Flutter</text>
+     <text x="565" y="196" text-anchor="middle">Android</text><text x="565" y="216" text-anchor="middle">iPhone</text><text x="565" y="236" text-anchor="middle">Web</text>
+    </g>
+    <g stroke="currentColor" stroke-width="1.5" fill="none">
+     <line x1="160" y1="170" x2="243" y2="170" marker-end="url(#ah)"/>
+     <line x1="243" y1="225" x2="160" y2="225" marker-end="url(#ah)" stroke="#f08a4b" stroke-width="2"/>
+     <line x1="417" y1="170" x2="498" y2="170" marker-end="url(#ah)"/>
+     <line x1="498" y1="225" x2="417" y2="225" marker-end="url(#ah)" stroke="#f08a4b" stroke-width="2"/>
+    </g>
+    <g fill="currentColor" font-family="Inter,sans-serif" font-size="11.5">
+     <text x="201" y="161" text-anchor="middle">events</text><text x="201" y="190" text-anchor="middle" opacity=".7">HTTPS</text>
+     <text x="201" y="216" text-anchor="middle" fill="#f08a4b">Open/Deny</text><text x="201" y="245" text-anchor="middle" fill="#f08a4b" opacity=".85">MQTTS</text>
+     <text x="457" y="161" text-anchor="middle">live</text><text x="457" y="190" text-anchor="middle" opacity=".7">WebSocket</text>
+     <text x="457" y="216" text-anchor="middle" fill="#f08a4b">answers</text><text x="457" y="245" text-anchor="middle" fill="#f08a4b" opacity=".85">HTTPS</text>
+    </g>
+   </svg>
+   <figcaption style="color:#a3a8b3">Information flows right as events, and decisions flow left as commands. Each door unit works on its own if every arrow is cut.</figcaption>
+  </figure>
+ </div>
+</header>
+
+<style>
+.nav{position:static;background:var(--bg);border-bottom:1px solid var(--line);z-index:5}
+.nav .scroll{display:flex;gap:6px;padding:10px 0;white-space:nowrap}
+.nav a{padding:8px 12px;border-radius:999px;text-decoration:none;color:var(--ink);font-size:14px;font-weight:500}
+.nav a:hover,.nav a:focus-visible{background:var(--card);outline:2px solid var(--acc)}
+@media(min-width:900px){.nav{position:sticky;top:0}}
+</style>
+<nav class="nav" aria-label="Sections"><div class="wrap scroll">
+ <a href="#principles">Principles</a><a href="#door">Door unit</a><a href="#hub">Hub</a><a href="#data">Data model</a><a href="#faces">Faces</a><a href="#vision">Garage &amp; uniforms</a><a href="#app">App</a><a href="#flows">Key flows</a><a href="#roles">Roles</a><a href="#security">Security</a><a href="#deploy">Deployment</a><a href="#testing">Testing</a><a href="#status">Status</a><a href="#changes">Changes</a>
+</div></nav>
+
+<style>
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-top:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.card h3{margin:0 0 6px;font-size:17px}.card p{margin:0;color:var(--soft);font-size:15px}
+.card b{color:var(--acc);font-weight:600}
+</style>
+<section id="principles"><div class="wrap">
+ <h2>Nine rules shape every part of the system</h2>
+ <p>Most design choices below follow from these. When two of them pull in different directions, the one higher in the list wins: a door that keeps people safe matters more than a perfect record.</p>
+ <div class="cards" id="principleCards"></div>
+</div></section>
+
+<style>
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:start}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}}
+.ladder{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.track{position:relative;height:12px;border-radius:6px;background:var(--line);margin:34px 0 72px}
+.tick{position:absolute;top:-6px;width:24px;height:24px;margin-left:-12px;border-radius:50%;background:var(--card);border:3px solid var(--ink)}
+.tick.hot{border-color:var(--acc);background:var(--acc)}
+.tick span{position:absolute;top:30px;left:50%;transform:translateX(-50%);width:110px;text-align:center;font-size:13px;line-height:1.3}
+.tick b{display:block;font-size:14px}
+.tick:nth-child(even) span{top:-46px}
+.tick:first-child span{left:0;transform:none;text-align:left}.tick:last-child span{left:auto;right:0;transform:none;text-align:right}
+</style>
+<section id="door"><div class="wrap">
+ <h2>The door unit only opens for a live, known face, and it keeps working offline</h2>
+ <p>The door unit is a Raspberry Pi 5 with a camera, a relay on the lock, a buzzer, a speaker and a microphone. Everything that decides whether the door opens runs on the Pi itself. The hub is told afterwards; it is never asked for permission. A cut internet line therefore changes nothing at the door.</p>
+
+ <figure>
+  <svg viewBox="0 0 1180 230" role="img" aria-label="Recognition pipeline: frame, face detection, tracking, motion liveness and texture anti-spoof in parallel, ArcFace recognition on live faces only, identity voting, access decision, ten-second hold, relay.">
+   <defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="5" y="80" width="110" height="64" rx="10"/><rect x="145" y="80" width="120" height="64" rx="10"/><rect x="295" y="80" width="110" height="64" rx="10"/>
+    <rect x="435" y="20" width="150" height="64" rx="10"/><rect x="435" y="140" width="150" height="64" rx="10"/>
+    <rect x="615" y="80" width="130" height="64" rx="10"/><rect x="775" y="80" width="120" height="64" rx="10"/>
+    <rect x="925" y="80" width="110" height="64" rx="10" stroke="#c2410c" stroke-width="2"/><rect x="1065" y="80" width="110" height="64" rx="10"/>
+    <line x1="115" y1="112" x2="143" y2="112" marker-end="url(#a2)"/><line x1="265" y1="112" x2="293" y2="112" marker-end="url(#a2)"/>
+    <path d="M405 112 H420 V52 H433" marker-end="url(#a2)"/><path d="M405 112 H420 V172 H433" marker-end="url(#a2)"/>
+    <path d="M585 52 H600 V112 H613" marker-end="url(#a2)"/><path d="M585 172 H600 V112" />
+    <line x1="745" y1="112" x2="773" y2="112" marker-end="url(#a2)"/><line x1="895" y1="112" x2="923" y2="112" marker-end="url(#a2)"/><line x1="1035" y1="112" x2="1063" y2="112" marker-end="url(#a2)"/>
+   </g>
+   <g fill="currentColor" font-family="Inter,sans-serif" font-size="13" text-anchor="middle">
+    <text x="60" y="108" font-weight="600">Camera</text><text x="60" y="126" opacity=".7">every frame</text>
+    <text x="205" y="108" font-weight="600">Face detection</text><text x="205" y="126" opacity=".7">OpenCV SSD</text>
+    <text x="350" y="108" font-weight="600">Tracker</text><text x="350" y="126" opacity=".7">stable track id</text>
+    <text x="510" y="48" font-weight="600">Motion liveness</text><text x="510" y="66" opacity=".7">moves like a person</text>
+    <text x="510" y="168" font-weight="600">Texture anti-spoof</text><text x="510" y="186" opacity=".7">MiniFASNet model</text>
+    <text x="680" y="108" font-weight="600">Recognition</text><text x="680" y="126" opacity=".7">ArcFace, live only</text>
+    <text x="835" y="108" font-weight="600">Identity vote</text><text x="835" y="126" opacity=".7">recent frames</text>
+    <text x="980" y="108" font-weight="600" fill="#c2410c">Decision</text><text x="980" y="126" opacity=".7">held 10 s</text>
+    <text x="1120" y="108" font-weight="600">Relay</text><text x="1120" y="126" opacity=".7">GPIO 22</text>
+    <text x="607" y="218" font-size="12" opacity=".75">both must pass: a photo in a moving hand passes motion and fails texture</text>
+   </g>
+  </svg>
+  <figcaption>The recognition pipeline. Expensive steps run less often (ArcFace every 3rd frame per face, anti-spoof every 2nd) so the video stays smooth on the Pi.</figcaption>
+ </figure>
+
+ <div class="two">
+  <div>
+   <h3>Why the door needs two liveness checks</h3>
+   <p>Motion liveness watches a tracked face for at least 10 frames and asks whether it moves and changes size the way a real head does. A printed photo held still fails it, but a photo waved in a hand can pass. The texture check, a MiniFASNet model, asks the other question: is this real skin, or paper or a screen? It votes over a rolling window of 7 frames and needs at least 3 votes with 60% or more saying "real".</p>
+   <p>The texture model uses PyTorch and the recogniser uses TensorFlow. On the Pi 5 the two crash when loaded into one process, so the anti-spoof model runs in a separate worker process and talks to the main program over a pipe.</p>
+   <p><b>It fails closed.</b> If the anti-spoof model cannot load, no face counts as live and nothing unlocks. A broken check never quietly becomes a missing check.</p>
+   <h3>From "recognised" to "door opens"</h3>
+   <p>A face unlocks only when it is live, the voted identity is an enrolled person, and the raw ArcFace similarity is at least 0.55. Even then the relay waits: the same tracked face has to stay recognised for 10 seconds before GPIO 22 goes high and the lock opens for about 5 seconds. A glance from a passer-by never opens the door, and each unlock fires once per track.</p>
+  </div>
+  <div>
+   <table class="stack">
+    <thead><tr><th>Setting</th><th>Value</th><th>Why</th></tr></thead>
+    <tbody id="thresholds"></tbody>
+   </table>
+   <p style="font-size:13px;color:var(--soft);margin-top:8px">Values from <code>system/pipeline.py</code>, <code>liveness/</code> and <code>monitor_future.py</code>.</p>
+  </div>
+ </div>
+
+ <h3>When nobody known shows up: the alarm ladder</h3>
+ <p>An unknown, live face starts a timer for its track. The ladder climbs one stage at a time and stops the moment the person leaves, someone presses Talk, or someone answers.</p>
+ <div class="ladder">
+  <div class="track" id="ladder"></div>
+  <p style="margin:0;color:var(--soft);font-size:14px">While a visitor conversation is running, the ladder is paused, so the buzzer never sounds over a conversation. When the hub is reachable, the hub places the 80-second call and the Pi skips its own, so the owner is never called twice. If the hub can't be reached, the Pi calls through Exotel exactly as before.</p>
+ </div>
+
+ <h3>How the door unit talks to the hub</h3>
+ <p><code>system/hub_client.py</code> is the only new piece on the Pi. It is off unless <code>HUB_URL</code>, <code>HUB_DEVICE_ID</code> and <code>HUB_DEVICE_SECRET</code> are set, so a unit without them behaves exactly as it did before.</p>
+ <div class="cards" id="hubClientCards"></div>
+ <h3>Pins</h3>
+ <table class="stack"><thead><tr><th>GPIO</th><th>Used for</th></tr></thead><tbody id="pins"></tbody></table>
+</div></section>
+
+<style>
+.ep td:first-child{white-space:nowrap}
+.verb{display:inline-block;min-width:52px;font:600 12px/1.6 "JetBrains Mono",monospace;color:var(--acc)}
+</style>
+<section id="hub"><div class="wrap">
+ <h2>The hub keeps the record, reaches people, and passes decisions back to the door</h2>
+ <p>The hub is one FastAPI service, a separate face worker that turns enrolment photos into face vectors, and four companions: Postgres holds everything permanent, Redis carries live messages between hub processes, Mosquitto is the MQTT broker the door units listen to, and outside services make phone calls, send SMS codes and deliver push notifications. All five run from one <code>docker-compose.yml</code>.</p>
+
+ <figure>
+  <svg viewBox="0 0 1180 300" role="img" aria-label="Inside the hub: the API process handles HTTPS and WebSockets; a background sweeper calls people about unanswered alerts; the MQTT bridge sends commands; Postgres stores data behind row-level security; Redis fans live updates out.">
+   <defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="300" y="20" width="580" height="260" rx="16" stroke-dasharray="5 5"/>
+    <rect x="330" y="50" width="240" height="90" rx="12"/><rect x="610" y="50" width="240" height="90" rx="12"/>
+    <rect x="330" y="170" width="160" height="80" rx="12"/><rect x="510" y="170" width="160" height="80" rx="12"/><rect x="690" y="170" width="160" height="80" rx="12"/>
+    <rect x="20" y="60" width="200" height="70" rx="12"/><rect x="20" y="180" width="200" height="70" rx="12"/>
+    <rect x="960" y="60" width="200" height="70" rx="12"/><rect x="960" y="180" width="200" height="70" rx="12"/>
+    <line x1="222" y1="95" x2="328" y2="95" marker-end="url(#a3)"/>
+    <line x1="328" y1="215" x2="222" y2="215" marker-end="url(#a3)"/>
+    <line x1="958" y1="95" x2="852" y2="95" marker-end="url(#a3)"/>
+    <line x1="852" y1="215" x2="958" y2="215" marker-end="url(#a3)"/>
+    <line x1="450" y1="140" x2="420" y2="168" marker-end="url(#a3)"/><line x1="470" y1="140" x2="580" y2="168" marker-end="url(#a3)"/>
+    <line x1="590" y1="210" x2="688" y2="210" marker-end="url(#a3)"/>
+    <line x1="730" y1="140" x2="440" y2="168" /><line x1="760" y1="168" x2="760" y2="142" marker-end="url(#a3)"/>
+   </g>
+   <g fill="currentColor" font-family="Inter,sans-serif" font-size="13" text-anchor="middle">
+    <text x="450" y="80" font-weight="600">API</text><text x="450" y="100" opacity=".75">auth · workspaces · doors</text><text x="450" y="118" opacity=".75">events · commands</text>
+    <text x="730" y="80" font-weight="600">Background work</text><text x="730" y="100" opacity=".75">alert sweeper (calls)</text><text x="730" y="118" opacity=".75">MQTT event ingest</text>
+    <text x="410" y="205" font-weight="600">Postgres</text><text x="410" y="225" opacity=".75">row-level security</text>
+    <text x="590" y="205" font-weight="600">Redis</text><text x="590" y="225" opacity=".75">pub/sub per workspace</text>
+    <text x="770" y="205" font-weight="600">WebSockets</text><text x="770" y="225" opacity=".75">open app screens</text>
+    <text x="120" y="92" font-weight="600">Door units</text><text x="120" y="112" opacity=".75">events over HTTPS</text>
+    <text x="120" y="212" font-weight="600">Mosquitto</text><text x="120" y="232" opacity=".75">MQTTS 8883 to doors</text>
+    <text x="1060" y="92" font-weight="600">App</text><text x="1060" y="112" opacity=".75">HTTPS requests</text>
+    <text x="1060" y="212" font-weight="600">Exotel · SMS · FCM</text><text x="1060" y="232" opacity=".75">calls, codes, pushes</text>
+   </g>
+  </svg>
+  <figcaption>Inside the hub. The API writes through a database role that row-level security restricts to one workspace at a time; only the background workers use the owner connection.</figcaption>
+ </figure>
+
+ <div class="two">
+  <div>
+   <h3>One event, recorded once</h3>
+   <p>Every event a door unit sends carries an id made on the Pi. The events table has a unique key on (door, event id), so an event re-sent after a dropped connection is stored once and answered with "duplicate". That is what lets the Pi retry freely.</p>
+   <p>An <code>unknown_visitor</code> event is marked as needing an answer. The hub immediately publishes it to everyone with that workspace open in the app, and sends a push notification to members whose role gets alerts.</p>
+   <h3>The fallback call</h3>
+   <p>A sweeper wakes every few seconds and claims alerts that have waited longer than the answer timeout and have no call yet. It claims them with <code>FOR UPDATE SKIP LOCKED</code>, so two hub processes never call about the same alert. It phones the first two people with a phone number whose role gets alerts, managers first, through Exotel. Because it is a normal phone call, it reaches people whose mobile data is off.</p>
+   <p>Set <code>DVARA_ACK_TIMEOUT_SECONDS=20</code>. The Pi raises the alert at 60 seconds, so the call then happens at 80 seconds, the same moment the Pi alone would have called.</p>
+  </div>
+  <div>
+   <h3>Open and Deny travel back over MQTTS</h3>
+   <p>When someone taps Open, the hub saves the command, marks the alert answered, and publishes to <code>dvara/&lt;door id&gt;/commands</code> with MQTT quality-of-service 1. Door units connect to the broker only over <b>MQTTS on port 8883</b>: the connection is encrypted with TLS and the door unit checks the broker's certificate, so nobody on the network can read or fake an Open command. Plain MQTT on 1883 exists only inside the server's private docker network, between the hub and the broker, and that port is never published. The broker's access list lets each door unit read only its own command topic, using its device id as its username. The Pi opens the relay and reports back to <code>/device/commands/&lt;id&gt;/done</code>.</p>
+   <p>If the door can't be reached at that moment, the app is told so (HTTP 503) and the command stays saved. The broker keeps the message for that unit's session and delivers it when it reconnects.</p>
+   <h3>Door heartbeat: power or internet cut at the site</h3>
+   <p>Every door unit sends a small heartbeat every 10 seconds on <code>dvara/&lt;door id&gt;/heartbeat</code> (MQTT, no extra sign-in work for the hub), or to <code>POST /device/heartbeat</code> when it has no MQTT connection. The sweeper checks every 5 seconds: a door with no heartbeat for 30 seconds (3 missed beats, <code>DVARA_HEARTBEAT_TIMEOUT_SECONDS</code>) is marked offline once, and a <code>door_offline</code> push goes to everyone whose role gets alerts. The owner's phone uses its own mobile data, so no SIM card is needed at the door. In the test the notice arrived 32 seconds after the door was cut off; expect 30 to 45 seconds. The first heartbeat afterwards sends <code>door_online</code>, with how long it was away.</p>
+   <p>A power cut and an internet cut both stop the heartbeat, so the hub cannot tell them apart on its own. Two guards stop false alarms: doors running older software (no heartbeat ever) are never checked, and after the hub starts or its MQTT link reconnects, nobody is reported offline until a full 30 seconds have passed.</p>
+   <h3>Live screens</h3>
+   <p>Each open workspace screen holds a WebSocket to <code>/ws/orgs/&lt;id&gt;</code>. The hub publishes every change (new event, call placed, alert answered, command done) to a Redis channel per workspace, and each hub process forwards it to its own sockets. This works the same with one hub process or ten.</p>
+  </div>
+ </div>
+
+ <h3>API</h3>
+ <div class="scroll"><table class="ep"><thead><tr><th>Endpoint</th><th>Who</th><th>What it does</th></tr></thead><tbody id="endpoints"></tbody></table></div>
+</div></section>
+
+<style>
+.er{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
+</style>
+<section id="data"><div class="wrap">
+ <h2>Nineteen tables, and the database itself enforces who may see what</h2>
+ <p>Every row that belongs to a place carries that place's <code>org_id</code>. The API connects as a role without permission to bypass row-level security, and sets the current workspace at the start of each transaction. A query that forgets a <code>WHERE org_id = …</code> still returns only that workspace's rows. Isolation does not depend on every line of application code being right.</p>
+ <figure class="er">
+  <svg viewBox="0 0 1180 360" role="img" aria-label="Data model: users belong to orgs through memberships; memberships must use a role valid for the org's kind; orgs own devices; devices produce events; events can lead to device commands; users have OTP codes, refresh tokens and push tokens.">
+   <defs><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="20" y="20" width="200" height="120" rx="10"/><rect x="290" y="20" width="200" height="120" rx="10"/><rect x="560" y="20" width="200" height="120" rx="10"/><rect x="830" y="20" width="200" height="120" rx="10"/>
+    <rect x="560" y="210" width="200" height="130" rx="10"/><rect x="830" y="210" width="200" height="130" rx="10"/><rect x="290" y="210" width="200" height="120" rx="10" stroke="#c2410c" stroke-width="2"/>
+    <rect x="20" y="210" width="200" height="130" rx="10" stroke-dasharray="4 4"/>
+    <line x1="220" y1="80" x2="288" y2="80" marker-end="url(#a4)"/><line x1="490" y1="80" x2="558" y2="80" marker-end="url(#a4)"/>
+    <line x1="660" y1="140" x2="660" y2="208" marker-end="url(#a4)"/><line x1="760" y1="275" x2="828" y2="275" marker-end="url(#a4)"/>
+    <line x1="390" y1="140" x2="390" y2="208" marker-end="url(#a4)"/><line x1="120" y1="140" x2="120" y2="208" marker-end="url(#a4)"/>
+    <line x1="760" y1="80" x2="828" y2="80" marker-end="url(#a4)"/>
+   </g>
+   <g fill="currentColor" font-family="Inter,sans-serif" font-size="13">
+    <text x="36" y="44" font-weight="700">users</text><text x="36" y="66" opacity=".8">phone (E.164) · email</text><text x="36" y="86" opacity=".8">password: argon2id</text><text x="36" y="106" opacity=".8">full name</text>
+    <text x="306" y="44" font-weight="700">memberships</text><text x="306" y="66" opacity=".8">user · org · kind · role</text><text x="306" y="86" opacity=".8">(kind, role) must exist</text><text x="306" y="106" opacity=".8">in workspace_roles</text>
+    <text x="576" y="44" font-weight="700">orgs</text><text x="576" y="66" opacity=".8">kind: home · school</text><text x="576" y="86" opacity=".8">gym · work</text><text x="576" y="106" opacity=".8">name</text>
+    <text x="846" y="44" font-weight="700">devices</text><text x="846" y="66" opacity=".8">name · secret (argon2)</text><text x="846" y="86" opacity=".8">last seen</text><text x="846" y="106" opacity=".8">row-level security</text>
+    <text x="576" y="234" font-weight="700">events</text><text x="576" y="256" opacity=".8">unique (door, event id)</text><text x="576" y="276" opacity=".8">type · data · when</text><text x="576" y="296" opacity=".8">needs answer · answered</text><text x="576" y="316" opacity=".8">call status</text>
+    <text x="846" y="234" font-weight="700">device_commands</text><text x="846" y="256" opacity=".8">open · deny</text><text x="846" y="276" opacity=".8">issued by · done · result</text><text x="846" y="296" opacity=".8">row-level security</text>
+    <text x="306" y="234" font-weight="700" fill="#c2410c">workspace_roles</text><text x="306" y="256" opacity=".8">kind · role</text><text x="306" y="276" opacity=".8">can manage</text><text x="306" y="296" opacity=".8">gets alerts</text>
+    <text x="36" y="234" font-weight="700">sign-in tables</text><text x="36" y="256" opacity=".8">otp_codes (HMAC)</text><text x="36" y="276" opacity=".8">refresh_tokens (SHA-256,</text><text x="36" y="296" opacity=".8">family for reuse check)</text><text x="36" y="316" opacity=".8">push_tokens</text>
+    <text x="1046" y="84" font-size="12" opacity=".75">owned by</text><text x="1046" y="100" font-size="12" opacity=".75">one org</text>
+   </g>
+  </svg>
+  <figcaption>Arrows point from the owner to what it owns. A membership can only name a role that the catalogue allows for that kind of place: a "teacher" in a home is rejected by the database, not just by the API.</figcaption>
+ </figure>
+ <p>Four more tables hold faces: <code>faces</code> (who, and how far they have got), <code>face_photos</code> (the uploaded photos, deleted as soon as the vectors exist), <code>face_vectors</code> (the vectors, n × 512 numbers) and <code>face_door_sync</code> (what each door still has to add or remove). All four use the same row-level security. The Pi keeps its own local files: <code>embeddings.pkl</code> with the vectors it recognises, its visit log, and the outbox of events waiting to be sent. <a href="#faces">How faces are added</a>.</p>
+ <p>Five more serve the garage camera and the dress code (<code>sql/005_security.sql</code>): <code>vehicles</code> (registered plates, car or bike), <code>plate_reads</code> (a photo the app sent to have its plate read; the photo is deleted once read), <code>uniforms</code>, <code>uniform_photos</code> (deleted once learned) and <code>uniform_vectors</code> (n × 768 numbers). Each door has a new column, <code>required_uniform_id</code>: its "Require uniform" rule. Deleting a uniform clears that rule on every door. <code>sql/006_heartbeat.sql</code> adds three more door columns: <code>last_heartbeat_at</code>, <code>offline_since</code> and <code>heartbeat</code> (uptime and count of the last beat). <a href="#vision">How they work</a>.</p>
+</div></section>
+
+<style>
+.cmp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:18px 0}
+@media(max-width:700px){.cmp{grid-template-columns:minmax(0,1fr)}}
+.bar{height:12px;border-radius:6px;background:var(--line);overflow:hidden;margin:8px 0 4px}.bar i{display:block;height:100%;background:var(--acc)}
+.warn{background:var(--accbg);border-radius:16px;padding:16px 18px;margin-top:18px}
+</style>
+<section id="faces"><div class="wrap">
+ <h2>A face is added from the phone in about 30 seconds, and every door learns it</h2>
+ <p>A manager adds a face in the app: for someone who uses the app (attached to their membership) or for a face-only person such as a child, a student or a gym member. The phone takes 12 photos while the screen asks for small turns and tilts. The hub turns them into face vectors and every door in the place downloads them. Nobody touches the door unit.</p>
+ <figure>
+  <svg viewBox="0 0 1180 190" role="img" aria-label="Adding a face: the phone takes 12 photos, the hub stores them briefly, the face worker makes vectors and deletes the photos, the hub nudges each door over MQTTS, the door downloads vectors into embeddings.pkl and reloads its recognizer.">
+   <defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="5" y="50" width="170" height="80" rx="12"/><rect x="245" y="50" width="170" height="80" rx="12"/>
+    <rect x="485" y="50" width="200" height="80" rx="12" stroke="#c2410c" stroke-width="2"/><rect x="755" y="50" width="170" height="80" rx="12"/><rect x="995" y="50" width="180" height="80" rx="12"/>
+    <line x1="175" y1="90" x2="243" y2="90" marker-end="url(#a5)"/><line x1="415" y1="90" x2="483" y2="90" marker-end="url(#a5)"/>
+    <line x1="685" y1="90" x2="753" y2="90" marker-end="url(#a5)"/><line x1="925" y1="90" x2="993" y2="90" marker-end="url(#a5)"/>
+   </g>
+   <g fill="currentColor" font-family="Inter,sans-serif" font-size="13" text-anchor="middle">
+    <text x="90" y="82" font-weight="600">Phone</text><text x="90" y="102" opacity=".75">12 guided photos</text>
+    <text x="330" y="82" font-weight="600">Hub API</text><text x="330" y="102" opacity=".75">stores photos briefly</text>
+    <text x="585" y="78" font-weight="600" fill="#c2410c">Face worker</text><text x="585" y="98" opacity=".75">door's exact steps</text><text x="585" y="116" opacity=".75">+ mirrored copies</text>
+    <text x="840" y="82" font-weight="600">Each door</text><text x="840" y="102" opacity=".75">nudged over MQTTS</text>
+    <text x="1085" y="82" font-weight="600">embeddings.pkl</text><text x="1085" y="102" opacity=".75">recognizer reloaded</text>
+    <text x="209" y="80" font-size="12" opacity=".8">HTTPS</text><text x="449" y="80" font-size="12" opacity=".8">queue</text>
+    <text x="719" y="80" font-size="12" opacity=".8">vectors</text><text x="959" y="80" font-size="12" opacity=".8">download</text>
+    <text x="585" y="160" font-size="12" opacity=".75">photos deleted here: the hub keeps vectors, never faces</text>
+   </g>
+  </svg>
+  <figcaption>In the test, the door had learned a new face 9 to 12 seconds after the photos were uploaded. A door that is offline learns it when it reconnects, and a door added later learns every face the place already has.</figcaption>
+ </figure>
+
+ <div class="two">
+  <div>
+   <h3>Why the hub's vectors match the door's</h3>
+   <p>The door compares enrolment vectors with vectors it makes from camera frames, so both must be made the same way. The face worker copies the door's live recognition path step for step: the same OpenCV SSD face detector file, the same crop, resize to 112×112, the same CLAHE lighting correction, ArcFace with no extra detection or alignment, L2-normalised. It runs the same library versions as the door (TensorFlow 2.18, numpy 1.x, OpenCV 4.10). For the same face crop, the hub's vector and the door's vector are identical (cosine similarity 1.000000).</p>
+   <p>Every vector set carries a model tag, <code>arcface-ssd300-clahe112-v1</code>. The door checks it and refuses vectors with any other tag. If the door's recognition steps ever change, both sides change together and the tag moves on.</p>
+   <h3>What makes a photo usable</h3>
+   <p>Exactly one clear face (a second face more than a quarter the size is refused, so nobody else gets enrolled by mistake), at least 80 pixels across, and sharp enough. At least 8 of the 12 must pass, or the app asks for new photos and says why, for example "Only 7 of 12 photos were usable (5 blurry)".</p>
+  </div>
+  <div>
+   <h3>Each photo counts twice</h3>
+   <p>The door opens only when at least 4 enrolled samples each score 0.65 or more. With about 11 photos that is hard to reach unless they cover many angles. So each usable photo also gives a mirrored vector: a head turned left, mirrored, looks like one turned right. Measured on the door's own snapshots over 10 random photo sets:</p>
+   <div class="cmp">
+    <div class="card"><h3>Photos only</h3><div class="bar"><i style="width:74%"></i></div><p>74% of unseen snapshots recognised</p></div>
+    <div class="card"><h3>With mirrored copies</h3><div class="bar"><i style="width:100%"></i></div><p>100% recognised, no extra false accepts</p></div>
+   </div>
+   <h3>Removing a face</h3>
+   <p>Deleting a face, or removing the person from the place, queues a removal for every door. Each door deletes the vectors and reports back; when every door has done so, the hub forgets the face completely. Faces enrolled with the door's Register button are never touched: the door remembers which entries came from the hub.</p>
+  </div>
+ </div>
+ <div class="warn">
+  <h3 style="margin-top:0">Found while testing, on the door unit</h3>
+  <p style="margin-bottom:.6em">Four of the 25 vectors the door stores for one person are another person's face: the Register button enrols whichever face is first in the frame, so someone standing nearby got captured. Because both people then match, the door's look-alike guard rejects him as Unknown. Re-enrol that person from the app, where photos with a second face are refused.</p>
+  <p style="margin:0">The Register button also makes vectors slightly differently from live recognition (160×160 and no CLAHE). Enrolment from the app follows the live path. The button's code can be brought in line later.</p>
+ </div>
+</div></section>
+
+<style>
+.dec td:first-child{white-space:nowrap;font-weight:600}
+</style>
+<section id="vision"><div class="wrap">
+ <h2>The garage opens for your own car or bike, and a door can insist on the right uniform</h2>
+ <p>Two new files on the door unit. <code>system/home_security.py</code> watches a separate driveway or garage camera: it finds cars, motorbikes and bicycles, reads number plates, works out which way each one is moving, and presses the garage opener for a registered vehicle driving in. <code>system/dresscode.py</code> runs inside the door program: when a known face is about to open the door, it looks at the chest below the face and says which uniform, if any, the person is wearing. Both are set up from the app's new Security tab, and the hub's vision worker runs <em>exact copies</em> of both files, so a plate or a uniform means the same thing on the hub and on the door.</p>
+
+ <figure>
+  <svg viewBox="0 0 1180 250" role="img" aria-label="Garage camera: camera frame, YOLO finds car bike or bicycle, tracker follows each one, plate reader votes on the number, direction check toward the garage, then registered plus toward garage pulses the relay on GPIO 24 and sends garage_opened; anything else is only logged as vehicle_seen.">
+   <defs><marker id="a7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.5">
+    <rect x="5" y="80" width="120" height="70" rx="10"/><rect x="160" y="80" width="140" height="70" rx="10"/><rect x="335" y="80" width="130" height="70" rx="10"/>
+    <rect x="500" y="80" width="150" height="70" rx="10"/><rect x="685" y="80" width="150" height="70" rx="10" stroke="#c2410c" stroke-width="2"/>
+    <rect x="890" y="20" width="285" height="80" rx="10"/><rect x="890" y="150" width="285" height="80" rx="10" stroke-dasharray="4 4"/>
+    <line x1="125" y1="115" x2="158" y2="115" marker-end="url(#a7)"/><line x1="300" y1="115" x2="333" y2="115" marker-end="url(#a7)"/>
+    <line x1="465" y1="115" x2="498" y2="115" marker-end="url(#a7)"/><line x1="650" y1="115" x2="683" y2="115" marker-end="url(#a7)"/>
+    <path d="M835 115 H860 V60 H888" marker-end="url(#a7)"/><path d="M835 115 H860 V190 H888" marker-end="url(#a7)"/>
+   </g>
+   <g fill="currentColor" font-family="Inter,sans-serif" font-size="13" text-anchor="middle">
+    <text x="65" y="110" font-weight="600">Garage camera</text><text x="65" y="128" opacity=".7">~4 frames/s</text>
+    <text x="230" y="110" font-weight="600">Find vehicles</text><text x="230" y="128" opacity=".7">YOLO11n, ONNX</text>
+    <text x="400" y="110" font-weight="600">Tracker</text><text x="400" y="128" opacity=".7">one id per vehicle</text>
+    <text x="575" y="110" font-weight="600">Read plate</text><text x="575" y="128" opacity=".7">fast-alpr, 2 votes</text>
+    <text x="760" y="110" font-weight="600" fill="#c2410c">Which way?</text><text x="760" y="128" opacity=".7">toward the garage?</text>
+    <text x="1032" y="52" font-weight="600">Registered + driving in</text><text x="1032" y="72" opacity=".75">press opener (GPIO 24) · "garage_opened"</text>
+    <text x="1032" y="182" font-weight="600">Anything else</text><text x="1032" y="202" opacity=".75">only logged · "vehicle_seen"</text>
+    <text x="575" y="182" font-size="12" opacity=".75">bicycles have no plate: always just logged</text>
+   </g>
+  </svg>
+  <figcaption>The garage camera runs as its own program (<code>python -m system.home_security</code>) next to the door program, so a busy driveway never slows down face recognition at the door.</figcaption>
+ </figure>
+
+ <div class="two">
+  <div>
+   <h3>Which way is the vehicle going?</h3>
+   <p>You tell it once which side of the picture the garage is on (<code>garage_side</code>, default <code>bottom</code>: the camera above the garage door looking out). The tracker keeps every box of a vehicle while it is in view and compares the first few with the last few. "Toward the garage" means its centre moved at least 15% of the picture toward that side, or, with the camera at the garage, it grew to 1.6× its first size (it came closer). "Away" is the opposite; moving across the picture is "passing"; a vehicle that hardly moved is parked and is not logged at all.</p>
+   <h3>Why it never opens for the wrong car</h3>
+   <p>A plate must be read at least twice and match the same registered vehicle both times. Common OCR mix-ups (0/O, 1/I, 8/B, 5/S) are allowed, plus one wrong character; if two registered plates are equally close, it doesn't decide. And it must be moving toward the garage. A registered car leaving, or parked in the drive, is only logged.</p>
+   <h3>Why it never closes the door on your car</h3>
+   <p>Most garage openers toggle: one press opens, the next closes. So after a press, the garage is not pressed again for 2 minutes (<code>reopen_guard_s</code>), even if the car is tracked a second time. The app still shows "Garage opened for …" with the note that it was already open.</p>
+   <h3>Adding a vehicle in the app</h3>
+   <p>Security → Add vehicle. Type the number, or take a photo of the plate: the hub's vision worker reads it (and, from the photo, whether it is a car or a bike) and fills it in for you to check. Number plates are matched by reading their text, so nothing needs training: one photo, or just typing the number, is enough. The garage camera downloads the list every minute and keeps a copy for when the internet is down.</p>
+  </div>
+  <div>
+   <h3>The dress code at the door</h3>
+   <p>A uniform is taught in the app from 8 to 20 photos of people wearing it, face and chest in view. The hub finds the face in each photo, takes the chest area below it (about 2.4 face widths wide, 2.6 face heights tall), and makes a fingerprint: MobileNetV3-Small for the cut, collar and patterns, plus a colour histogram for the colours, 768 numbers in all, with a mirrored copy of each photo. It also sets that uniform's own threshold from how alike the photos are. The door uses the same steps on its camera frame.</p>
+   <table class="stack dec">
+    <thead><tr><th>Door rule</th><th>What happens for a known, live face</th></tr></thead>
+    <tbody>
+     <tr><td>No dress code</td><td>Opens exactly as before, with no extra wait. If it sees a taught uniform, it logs "uniform_seen" and the unlock says which.</td></tr>
+     <tr><td>Require a uniform</td><td>Opens only when 2 looks (0.4 s apart) within 4 s find that uniform. Otherwise the door stays shut and "uniform_missing" is logged, once per visit.</td></tr>
+     <tr><td>Rule names a uniform the door doesn't have yet</td><td>Stays shut. A dress code that can't be checked never quietly turns into no dress code.</td></tr>
+    </tbody>
+   </table>
+   <p style="font-size:14px;color:var(--soft);margin-top:8px">Uniform fingerprints carry the tag <code>mnv3s-hsv-torso-v1</code>; the door refuses any other. Unknown visitors still go through the alarm ladder as before: the dress code only adds a condition for known faces.</p>
+  </div>
+ </div>
+
+ <div class="warn">
+  <h3 style="margin-top:0">How well it works, honestly</h3>
+  <p style="margin-bottom:.6em"><b>Plates:</b> on a real car photo, the hub read <code>5AU5341</code> correctly, and the garage camera opened once for it driving in, logged it leaving, ignored the same car when not registered, and did not press again within 2 minutes. Four Indian-format plates (for example WB 02 AK 4417) were read exactly. No real Indian driveway video was available here, so test it on your own camera before relying on it.</p>
+  <p style="margin-bottom:.6em"><b>Uniforms:</b> tested only on made-up pictures (real face photos above drawn shirts, with changing light, blur and pose). A navy staff uniform was recognised 40/40 times, a second maroon uniform 34/40, and 0 of 115 everyday outfits (including a plain blue shirt) were taken for a uniform. Real cloth, real lighting and real people will be harder: teach each uniform with photos from your own door camera, and try it with the rule off (it only logs) before you require it.</p>
+  <p style="margin:0"><b>Licences:</b> YOLO11n (Ultralytics) is AGPL-3.0. For a product you sell, either buy an Ultralytics licence or swap in an Apache-licensed detector; the code accepts any YOLO-style ONNX file. Check the plate models' licences in the same way.</p>
+ </div>
+</div></section>
+
+<style>
+.tree{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;font:14px/1.7 "JetBrains Mono",monospace;white-space:pre;overflow-x:auto}
+.tree i{font-style:normal;color:var(--soft)}
+</style>
+<section id="app"><div class="wrap">
+ <h2>One app, one login, and the screens change with your role in each place</h2>
+ <p>The app is a single Flutter codebase that builds for Android, iPhone and the web. A person signs in once, with a phone code or an email and password, and sees every place they belong to. Inside a place, the words and controls follow the kind of place and their role there: a guard sees an Open button, a teacher doesn't; a home says "Family", a school says "Staff".</p>
+ <div class="two">
+  <div class="tree">lib/
+  main.dart            <i>starts the app, signs out cleanly</i>
+  api/
+    api_client.dart    <i>every hub call, token refresh</i>
+    models.dart        <i>users, places, doors, events</i>
+    token_store.dart   <i>Keychain / Keystore storage</i>
+  state/
+    app_state.dart     <i>who is signed in, their places</i>
+    workspace_state.dart <i>doors, events, live socket</i>
+  screens/
+    sign_in.dart       <i>phone code · email · server</i>
+    workspaces.dart    <i>list, create a place</i>
+    workspace_shell.dart <i>Overview · Activity · People · Security</i>
+    overview.dart      <i>alerts, doors, recent, add door</i>
+    alert.dart         <i>Open · Deny · handled</i>
+    activity.dart      <i>full history with filters</i>
+    people.dart        <i>members, roles, add person</i>
+    security.dart      <i>vehicles, uniforms, door dress code</i>
+  ui/                  <i>theme and shared widgets</i></div>
+  <div>
+   <h3>Staying signed in safely</h3>
+   <p>The access token lives for 15 minutes. When a request comes back 401, the client refreshes once and retries; if several requests fail together they wait for the same single refresh. If the refresh is refused (the session was revoked or reused), the app clears the tokens and returns to sign-in. Tokens are kept in the iPhone Keychain or Android's Keystore-backed storage, never in plain files.</p>
+   <h3>Live, and honest when it isn't</h3>
+   <p>An open workspace keeps a WebSocket to the hub. Any message triggers one reload of doors and events, batched over 300 ms. If the socket drops, the header shows "Offline" and the app reconnects with growing waits (2, 4, 8 … up to 60 seconds), reloading first so an expired token is refreshed before reconnecting.</p>
+   <h3>Pointing the app at a hub</h3>
+   <p>The default hub address is set at build time. The sign-in screen also has a Server option: the app checks <code>/health</code> at the new address and saves it only if a Dvara hub answers. This lets one build talk to a test hub on your Wi-Fi or to production.</p>
+   <h3>Self-contained web build</h3>
+   <p>The web version serves Flutter's rendering engine and the Inter font from its own files, not from Google's CDN, so it also works on networks that block those hosts.</p>
+   <h3>Demo mode</h3>
+   <p>Built with <code>--dart-define=DEMO=true</code>, the app replaces the hub with sample data held inside the app (<code>lib/demo/demo_hub.dart</code>): four places, doors, alerts and people. Any number and code, or any email and password, signs in, and nothing leaves the device. It is for showing the product and reviewing the screens; normal builds never include it.</p>
+   <h3>Building it</h3>
+   <p>Android, for testing against a hub on your Wi-Fi: <code>flutter build apk --release --split-per-abi -P dvara.cleartext=true</code>. For the Play Store, leave out <code>-P dvara.cleartext=true</code> (plain http is then refused), set <code>--dart-define=API_URL=https://your-hub</code>, and sign with your own upload key. iPhone: <code>flutter build ipa</code> on a Mac with Xcode. Web: <code>flutter build web --dart-define=API_URL=https://your-hub</code>.</p>
+  </div>
+ </div>
+</div></section>
+
+<style>
+.seq{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-top:14px}
+.flowtabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.flowtabs button{font:600 14px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.flowtabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.flowtabs button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.steps{margin:16px 0 0;padding:0;list-style:none;counter-reset:s}
+.steps li{counter-increment:s;padding:10px 0 10px 44px;position:relative;border-bottom:1px solid var(--line);max-width:90ch}
+.steps li::before{content:counter(s);position:absolute;left:0;top:9px;width:28px;height:28px;border-radius:50%;background:var(--accbg);color:var(--acc);font-weight:700;font-size:14px;display:grid;place-items:center}
+.steps b{font-weight:600}
+</style>
+<section id="flows"><div class="wrap">
+ <h2>Five journeys show how the parts work together</h2>
+ <p>Pick a journey. The diagram shows who talks to whom, in order; the steps say what each message carries and why.</p>
+ <div class="flowtabs" role="tablist" aria-label="Journeys" id="flowTabs"></div>
+ <div class="seq"><svg id="seqSvg" viewBox="0 0 1180 420" role="img" aria-label=""></svg></div>
+ <ol class="steps" id="flowSteps"></ol>
+</div></section>
+
+<style>
+.roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px}
+.role{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.role h3{margin:0 0 10px;font-size:17px}
+.role div{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:15px}
+.tag{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.t1{background:var(--ink);color:var(--bg)}.t2{background:var(--accbg);color:var(--acc)}
+</style>
+<section id="roles"><div class="wrap">
+ <h2>Two switches decide what every role can do</h2>
+ <p>Each role has exactly two permissions. <b>Manages</b>: may add or remove people and doors. <b>Gets alerts</b>: receives visitor alerts, may answer them, may open doors, and can be phoned by the fallback call. The catalogue lives in the database (<code>workspace_roles</code>), so a new role is one row, not a code change. The hub also refuses to remove the last manager of a place.</p>
+ <div class="roles" id="roleCards"></div>
+</div></section>
+
+<section id="security"><div class="wrap">
+ <h2>Secrets are never stored in a form that could be used if stolen</h2>
+ <div class="scroll"><table class="stack"><thead><tr><th>What</th><th>How it is protected</th></tr></thead><tbody id="sec"></tbody></table></div>
+</div></section>
+
+<style>
+pre{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0}
+.copy{float:right;font:600 13px Inter,sans-serif;min-height:36px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;margin:-6px -6px 0 8px}
+</style>
+<section id="deploy"><div class="wrap">
+ <h2>Setting up takes six steps (seven with a garage camera), and two scripts do most of the work</h2>
+ <div class="two">
+  <div>
+   <ol class="steps" id="deploySteps"></ol>
+  </div>
+  <div>
+   <h3>Door unit settings (kairoz.env)</h3>
+   <pre id="envPi"><button class="copy" data-copy="envPi">Copy</button><code>HUB_URL=https://hub.example.in
+HUB_DEVICE_ID=&lt;shown when the door is added&gt;
+HUB_DEVICE_SECRET=&lt;shown once&gt;
+HUB_MQTT_HOST=mqtt.example.in   # MQTTS on 8883 is the default
+HUB_DOOR_NAME=Front door
+# HUB_MQTT_CA=/path/ca.pem       only for a private CA
+# HUB_MQTT_TLS=0                 only for a test broker on your own Wi-Fi
+# HUB_COMMAND_MAX_AGE=60         an app Open older than this is refused</code></pre>
+   <h3>Hub settings (.env)</h3>
+   <pre id="envHub"><button class="copy" data-copy="envHub">Copy</button><code>DVARA_DATABASE_URL=postgresql+asyncpg://dvara_app:…@db/dvara
+DVARA_WORKER_DATABASE_URL=postgresql+asyncpg://postgres:…@db/dvara
+DVARA_REDIS_URL=redis://redis:6379/0
+DVARA_JWT_SECRET=&lt;long random string&gt;   # required: no start without it
+DVARA_OTP_PEPPER=&lt;long random string&gt;
+DVARA_CORS_ORIGINS=https://app.example.in
+DVARA_ACK_TIMEOUT_SECONDS=20
+DVARA_MQTT_HOST=mosquitto        # inside docker: plain 1883, not published
+# DVARA_MQTT_TLS=true            only if the broker is on another machine
+DVARA_EXOTEL_SID=…   DVARA_EXOTEL_API_KEY=…
+DVARA_FCM_PROJECT_ID=…</code></pre>
+   <p style="font-size:14px;color:var(--soft);margin-top:10px">The hostname above is an example. Without Exotel, SMS or FCM settings the hub logs what it would have sent instead of failing, which is how development runs.</p>
+  </div>
+ </div>
+</div></section>
+
+<style>
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:18px}
+.num{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.num strong{display:block;font-size:44px;line-height:1;color:var(--acc)}
+.num span{display:block;font-weight:600;margin:8px 0 4px}.num p{margin:0;font-size:14px;color:var(--soft)}
+</style>
+<section id="testing"><div class="wrap">
+ <h2>Every behaviour above is checked against real services, not mocks alone</h2>
+ <p>The backend tests run against real Postgres 16 and Redis. The end-to-end checks run the real hub, a real Mosquitto broker over MQTTS with a test certificate authority, and the Pi's own <code>hub_client.py</code>. The final check drives the built web app in a browser and confirms that tapping Open fires the door unit's open function.</p>
+ <div class="nums" id="tests"></div>
+</div></section>
+
+<style>
+.status{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+@media(max-width:900px){.status{grid-template-columns:minmax(0,1fr)}}
+.col{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.col h3{margin:0 0 10px;font-size:17px;display:flex;gap:8px;align-items:center}
+.col h3::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c)}
+.col ul{margin:0;padding-left:18px}.col li{margin:6px 0;font-size:15px}
+</style>
+<section id="status"><div class="wrap">
+ <h2>What is built, what is wired but waiting, and what comes next</h2>
+ <div class="status" id="statusCols"></div>
+ <p style="margin-top:18px;color:var(--soft);font-size:14px">The Pi integration was written against the door-unit code dated 8 October 2026. If the units now run the newer version described in the engineering handbook, <code>monitor_future.py</code> needs the same small hooks applied to that version.</p>
+</div></section>
+
+<style>
+.log{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:4px 18px}
+.log div{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;padding:12px 0;border-bottom:1px solid var(--line);font-size:15px}
+.log div:last-child{border-bottom:0}.log time{color:var(--soft);font-size:14px}
+@media(max-width:600px){.log div{grid-template-columns:minmax(0,1fr);gap:2px}}
+</style>
+<section id="changes"><div class="wrap">
+ <h2>Changes to the system are recorded here as they are made</h2>
+ <p>This page is updated with every change to the door unit, the hub or the app, newest first.</p>
+ <div class="log" id="changeLog"></div>
+</div></section>
+
+<footer style="background:var(--band);color:#a3a8b3;padding:28px 0;font-size:14px"><div class="wrap">Kairoz Dvara · technical documentation · December 2026</div></footer>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+
+const principles=[
+ ['The door works alone','Recognition, unlock, alarm and logging all run on the door unit. No internet means no remote alerts, but <b>the door still opens for its people</b> and still refuses strangers.'],
+ ['Fail closed','If a safety check cannot run, such as the anti-spoof model failing to load, <b>nothing unlocks</b>. A broken check never quietly becomes a missing check.'],
+ ['Nothing is lost','Events are written to a local outbox before they are sent and leave it only when the hub confirms. They <b>survive restarts and outages</b>.'],
+ ['Sending twice is harmless','Every event has an id made on the door unit and the hub stores each id once. <b>Retrying is always safe</b>.'],
+ ['One call, from one place','While the hub is reachable, it alone places the fallback phone call. Offline, the door unit does. <b>The owner is never called twice.</b>'],
+ ['First answer wins','Everyone who gets alerts sees the same alert. The first person to tap Open or Deny settles it, and <b>everyone sees who answered</b>.'],
+ ['The database enforces privacy','Each place is isolated by <b>row-level security in Postgres</b>, not only by checks in the code.'],
+ ['Least power by default','Roles have two switches only. New people are added with the least powerful role unless someone chooses otherwise.'],
+ ['Same steps as the door','Face vectors made on the hub follow the door\'s live recognition steps exactly and carry a model tag. A door <b>refuses vectors made any other way</b>.'],
+];
+$('principleCards').innerHTML=principles.map(p=>`<div class="card"><h3>${p[0]}</h3><p>${p[1]}</p></div>`).join('');
+
+const thresholds=[
+ ['Face detector','OpenCV SSD, ResNet-10, 300×300','Fast enough to run every frame on the Pi'],
+ ['Motion liveness','≥10 frames of movement','A still photo never passes'],
+ ['Texture anti-spoof','7-frame window, ≥3 votes, ≥60% real','A waved photo or a phone screen fails'],
+ ['ArcFace match','cosine ≥ 0.55; reject below 0.40','Strict enough to separate look-alikes'],
+ ['Look-alike margin','0.035','Two close matches must differ clearly'],
+ ['Identity vote','12 recent results, confidence ≥ 0.65','One lucky frame cannot unlock'],
+ ['Recognition rate','every 3rd frame per face','Keeps the video smooth'],
+ ['Door hold','10 s recognised before the relay','A passer-by never opens the door'],
+ ['Relay open time','about 5 s','Enough to walk through'],
+];
+$('thresholds').innerHTML=thresholds.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('');
+
+const ladder=[[0,'0 s','unknown face seen',0],[25,'25 s','short buzzer',0],[45,'45 s','long buzzer',0],[60,'60 s','app alert + Telegram',1],[80,'80 s','phone call',1]];
+$('ladder').innerHTML=ladder.map(s=>`<div class="tick${s[3]?' hot':''}" style="left:${s[0]/80*100}%"><span><b>${s[1]}</b>${s[2]}</span></div>`).join('');
+
+const hc=[
+ ['Outbox first','Every event is written to <code>database/hub_outbox.db</code> before sending. A background thread sends batches every 2 s and deletes them only after the hub accepts.'],
+ ['Order kept','An "alert handled" note or a "command done" report is never sent before the event it refers to.'],
+ ['Hooks, not rewrites','It wraps the existing Stage 3 (Telegram) and Stage 4 (Exotel) hooks. The Telegram flow still runs unchanged.'],
+ ['Tells the hub when it is handled','Visitor left, Talk pressed, bot session or Telegram Open: the hub marks the alert handled and does not call.'],
+ ['Listens for Open and Deny','Subscribes to its own command topic over MQTTS. Open fires the relay; both settle the alarm ladder so it does not restart.'],
+ ['Heartbeat every 10 s','Over MQTT when connected, otherwise HTTPS. Not queued: a missed beat is simply skipped. If the hub hears nothing for 30 s, the app is told this door is offline.'],
+ ['Knows when the hub is away','The hub counts as reachable for 90 s after the last successful send. After that the Pi places its own call again.'],
+];
+$('hubClientCards').innerHTML=hc.map(p=>`<div class="card"><h3>${p[0]}</h3><p>${p[1]}</p></div>`).join('');
+
+$('pins').innerHTML=[['17','Talk button: starts a visitor conversation, silences the alarm'],['27','Register button: enrol a new face'],['22','Door relay: HIGH opens the lock'],['23','Buzzer: alarm stages 1 and 2'],['24','Garage relay (garage camera): a 1-second press of the garage opener\'s button']].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
+
+const eps=[
+ ['POST','/auth/otp/request','anyone','Sends a 6-digit code by SMS'],
+ ['POST','/auth/otp/verify','anyone','Signs in (creates the account on first use)'],
+ ['POST','/auth/register · /auth/login','anyone','Email and password sign-in'],
+ ['POST','/auth/refresh · /auth/logout','signed in','Rotates or revokes the session'],
+ ['GET','/me','signed in','The person and all their places with role and permissions'],
+ ['POST','/orgs','signed in','Creates a place; the creator becomes owner or admin'],
+ ['GET','/orgs/{id}/roles · /members','member','The role catalogue and the people here'],
+ ['POST · DELETE','/orgs/{id}/members','manager','Adds by phone or email; refuses removing the last manager'],
+ ['POST · GET','/orgs/{id}/devices','manager · member','Adds a door (secret shown once) · lists doors'],
+ ['GET','/orgs/{id}/events','member','History, newest first, paged by id'],
+ ['POST','/orgs/{id}/events/{e}/ack','member','Marks an alert handled; cancels the call'],
+ ['POST','/orgs/{id}/devices/{d}/commands','gets alerts','Open or Deny, sent to the door over MQTT'],
+ ['POST','/device/events · /device/events/batch','door unit','Reports events; duplicates are ignored'],
+ ['POST','/device/events/{id}/resolve','door unit','Says an alert was handled at the door'],
+ ['POST','/device/commands/{id}/done','door unit','Reports a command\'s result'],
+ ['WS','/ws/orgs/{id}?token=…','member','Live updates for an open workspace'],
+];
+$('endpoints').innerHTML=eps.map(e=>`<tr><td><span class="verb">${e[0]}</span> <code>${esc(e[1])}</code></td><td>${e[2]}</td><td>${e[3]}</td></tr>`).join('');
+
+const lanes=['Visitor','Door unit','Hub','Mosquitto','App','Owner phone','Face worker'];
+const flows={
+ visitor:{label:'Unknown visitor',lanes:[0,1,2,4,5],msgs:[
+  [0,1,'stands at the door'],[1,1,'live face, not enrolled: ladder starts'],[1,1,'25 s, 45 s: buzzer'],[1,2,'60 s: unknown_visitor event'],[2,4,'live update + push'],[2,2,'sweeper: 20 s, no answer'],[2,5,'80 s: Exotel phone call'],[5,4,'owner opens the app'],
+ ],steps:[
+  '<b>The door unit sees a live face it doesn\'t know.</b> Both liveness checks pass, so it is a real person; no match, so the alarm ladder starts for that track.',
+  '<b>Local deterrence first.</b> A short buzzer at 25 s and a long one at 45 s. Many visitors ring or leave here, and nobody is disturbed remotely.',
+  '<b>At 60 s the alert goes out.</b> The Pi writes <code>unknown_visitor</code> to its outbox and sends it. The existing Telegram alert also runs.',
+  '<b>Everyone who gets alerts sees it at once:</b> open app screens update over the WebSocket, and a push goes to their phones.',
+  '<b>Nobody answers within 20 s,</b> so the sweeper claims the alert and phones the first two people who get alerts, managers first. This reaches people with mobile data off; the call tells them to open the app.',
+ ]},
+ open:{label:'Answer with Open',lanes:[4,2,3,1],msgs:[
+  [4,2,'POST command: open'],[2,2,'save, mark answered'],[2,3,'publish to dvara/<door>/commands'],[3,1,'deliver (QoS 1)'],[1,1,'relay GPIO 22 high'],[1,2,'command done: door opened'],[2,4,'live: answered by you'],
+ ],steps:[
+  '<b>The owner taps Open</b> on the alert. The app sends the command with the door id and the alert id.',
+  '<b>The hub checks the role</b> (must get alerts), saves the command, and marks the alert answered. From now on the fallback call won\'t happen.',
+  '<b>The command goes out over MQTT</b> on the door\'s own topic. Only that door unit can read it.',
+  '<b>The door unit opens the relay</b> and settles the alarm ladder, so the buzzer stops and doesn\'t restart for the same visitor.',
+  '<b>The door unit reports back,</b> and every open app screen shows who answered.',
+ ]},
+ offline:{label:'Internet goes down',lanes:[1,2,4],msgs:[
+  [1,2,'heartbeat every 10 s'],[1,1,'link lost: face unlocks as normal'],[1,1,'event saved to outbox'],[2,2,'30 s, no heartbeat: offline'],[2,4,'push: door is offline'],[1,1,'90 s: hub counts as away'],[1,2,'back online: heartbeat + batch'],[2,4,'push: back online'],[2,4,'history fills in'],
+ ],steps:[
+  '<b>The hub notices within about 30 to 45 seconds.</b> The door\'s 10-second heartbeat stops, so the hub marks the door offline and pushes "Front door is offline" to the owner\'s phone, which has its own mobile data. A power cut at the site looks the same.',
+  '<b>Nothing changes at the door.</b> Known faces still open it, strangers still don\'t, the buzzer still sounds.',
+  '<b>Every event waits in the outbox,</b> a small SQLite database on the Pi, and the sender keeps retrying.',
+  '<b>After 90 s without a successful send,</b> the Pi stops assuming the hub will call, and its own Exotel call at 80 s runs again, as it did before the hub existed. If its own internet is down, that call can\'t go out either; the buzzer is the last line.',
+  '<b>When the line returns,</b> the first heartbeat sends "back online", and queued events go up in one batch, in order. Anything already received is recognised by its id and ignored.',
+  '<b>The app\'s history fills in</b> with the real times the events happened, not the time they arrived.',
+ ]},
+ face:{label:'Add a face',lanes:[4,2,6,3,1],msgs:[
+  [4,4,'12 guided photos'],[4,2,'upload photos (HTTPS)'],[2,6,'face waiting'],[6,6,'vectors + mirrors, photos deleted'],[6,3,'faces_changed to each door'],[3,1,'nudge (MQTTS)'],[1,2,'GET /device/faces/sync'],[1,1,'write embeddings.pkl, reload'],[1,2,'done'],[2,4,'Opens Front door'],
+ ],steps:[
+  '<b>The app guides 12 photos:</b> straight, small turns left and right, chin up and down, a smile, closer and further. Without a camera (some browsers) the person picks 8 to 12 photos instead.',
+  '<b>The photos go to the hub in one upload.</b> Only a manager of the place may add faces. The hub stores them and answers at once; no model runs in the API.',
+  '<b>The face worker picks the face up,</b> makes a vector from each usable photo and its mirror image, with the door\'s exact steps, stores the vectors and deletes the photos.',
+  '<b>Every door in the place is nudged</b> over MQTTS. A door that is offline catches up when it reconnects; it also checks every 5 minutes.',
+  '<b>The door downloads the vectors,</b> checks the model tag, writes them into embeddings.pkl, hot-reloads its recognizer and reports back. The app shows "Opens Front door".',
+ ]},
+ signin:{label:'Sign in with a code',lanes:[4,2,5],msgs:[
+  [4,2,'request code for +91…'],[2,2,'rate limit, store HMAC'],[2,5,'SMS: 6-digit code'],[5,4,'person types the code'],[4,2,'verify code'],[2,2,'check, mark used'],[2,4,'15-min access + refresh'],[4,2,'GET /me: places and roles'],
+ ],steps:[
+  '<b>The person enters a mobile number.</b> Ten-digit Indian numbers are turned into +91 form.',
+  '<b>The hub limits requests</b> (3 per 10 minutes per number), stores only an HMAC of the code, and sends it by SMS. The code works for 5 minutes and allows 5 tries.',
+  '<b>On the right code</b> the hub marks it used, so it can\'t be replayed, and creates the account on first sign-in.',
+  '<b>The app receives two tokens:</b> a 15-minute access token and a refresh token, kept in the phone\'s secure storage.',
+  '<b>The app loads every place</b> the person belongs to, with their role and its two permissions, and shows the workspace list.',
+ ]},
+};
+let current='visitor';
+const tabs=$('flowTabs');
+tabs.innerHTML=Object.entries(flows).map(([k,f])=>`<button role="tab" id="tab-${k}" data-k="${k}" aria-selected="${k===current}">${f.label}</button>`).join('');
+const svg=$('seqSvg');
+const draw=()=>{
+ const f=flows[current];const W=1180,top=50,rowH=44,H=top+f.msgs.length*rowH+30;
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('aria-label',f.label+': '+f.msgs.map(m=>m[2]).join(', '));
+ const xs={};f.lanes.forEach((l,i)=>xs[l]=90+i*((W-180)/(f.lanes.length-1)));
+ let s='<defs><marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>';
+ f.lanes.forEach(l=>{s+=`<text x="${xs[l]}" y="24" text-anchor="middle" font-family="Inter,sans-serif" font-size="14" font-weight="700" fill="currentColor">${lanes[l]}</text><line x1="${xs[l]}" y1="34" x2="${xs[l]}" y2="${H-10}" stroke="currentColor" stroke-opacity=".25" stroke-dasharray="4 5"/>`});
+ f.msgs.forEach((m,i)=>{const y=top+i*rowH+18,a=xs[m[0]],b=xs[m[1]],t=esc(m[2]);
+  if(m[0]===m[1]){s+=`<rect x="${a-6}" y="${y-12}" width="12" height="24" rx="3" fill="#c2410c"/><text x="${a>W-260?a-16:a+16}" y="${y+5}" text-anchor="${a>W-260?'end':'start'}" font-family="Inter,sans-serif" font-size="13" fill="currentColor">${t}</text>`}
+  else{const dir=b>a?1:-1;s+=`<line x1="${a}" y1="${y}" x2="${b-dir*4}" y2="${y}" stroke="currentColor" stroke-width="1.6" marker-end="url(#sa)"/><text x="${(a+b)/2}" y="${y-8}" text-anchor="middle" font-family="Inter,sans-serif" font-size="13" fill="currentColor">${t}</text>`}
+ });
+ svg.innerHTML=s;svg.style.color='var(--ink)';
+ $('flowSteps').innerHTML=f.steps.map(x=>`<li>${x}</li>`).join('');
+ tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',b.dataset.k===current));
+};
+tabs.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;current=b.dataset.k;draw();});
+tabs.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;const ks=Object.keys(flows);let i=ks.indexOf(current)+(e.key==='ArrowRight'?1:-1);current=ks[(i+ks.length)%ks.length];draw();$('tab-'+current).focus();});
+draw();
+
+const roles=[
+ ['Home',[['Owner',1,1],['Family',0,1]]],
+ ['School',[['Admin',1,1],['Guard',0,1],['Teacher',0,0]]],
+ ['Gym',[['Owner',1,1],['Front desk',0,1],['Trainer',0,0]]],
+ ['Work',[['Admin',1,1],['Guard',0,1],['Manager',0,0],['Employee',0,0]]],
+];
+$('roleCards').innerHTML=roles.map(k=>`<div class="role"><h3>${k[0]}</h3>${k[1].map(r=>`<div><span>${r[0]}</span><span>${r[1]?'<span class="tag t1">Manages</span> ':''}${r[2]?'<span class="tag t2">Gets alerts</span>':''}${!r[1]&&!r[2]?'<span style="color:var(--soft);font-size:13px">views only</span>':''}</span></div>`).join('')}</div>`).join('');
+
+const sec=[
+ ['Passwords','argon2id hashes; the password itself is never stored. 5 wrong passwords lock that email for 15 minutes. An unknown email takes as long to refuse as a wrong password, so response times don\'t reveal who has an account'],
+ ['Sign-in codes','HMAC with a server-side pepper; 5 minutes, 5 tries, 3 codes per 10 minutes, single use. Each wrong try is saved before the answer goes back, so the 5-try limit holds'],
+ ['Sessions','15-minute signed access token; refresh token stored only as a SHA-256 hash and rotated on every use. Reusing an old refresh token revokes the whole session family. One exception: a phone that lost the reply on a weak connection may re-send the token it just used within 30 s, and keeps its session'],
+ ['Door unit secret','Shown once when the door is added, stored as an argon2 hash. The door unit proves itself with it on every HTTPS call and as its MQTT password. A correct secret is remembered for 5 minutes as a SHA-256, so a door sending heartbeats over HTTPS doesn\'t cost an argon2 check every 10 s'],
+ ['Door unit secrets','The Telegram bot token, owner chat ids, the hub secret and any mail password live only in kairoz.env next to main.py, which Git ignores. Log files never contain the bot token'],
+ ['Door relay on a crash','The systemd service runs deploy/relay_safe.py before every start and after every stop, so even a hard crash leaves the door locked and the buzzer off'],
+ ['Backups','python setup.py backup saves the database and the MQTT logins (14 kept). Copy deploy/backups/ to another machine; setup.py upgrade always backs up first'],
+ ['App commands','Every Open/Deny carries the time the hub sent it. The broker keeps commands for a door that is offline, so the door refuses one more than 60 s old (HUB_COMMAND_MAX_AGE) and reports "refused: too old": an Open tapped during a power cut can\'t open the door when power returns. Repeated deliveries of one command run once'],
+ ['Hub settings','In production the hub refuses to start without a JWT secret of 32+ characters and an OTP pepper. The API listens only on the server itself, behind the HTTPS proxy. Browser access is limited to the addresses in DVARA_CORS_ORIGINS'],
+ ['MQTT transport','MQTTS (TLS 1.2+) on port 8883 is the only MQTT port open to the internet. The door unit verifies the broker certificate and hostname, and refuses an untrusted one. TLS is on by default and can be turned off only by an explicit setting for a private test network'],
+ ['MQTT topics','The broker\'s access list lets each door unit write only its own events and heartbeat topics and read only its own commands topic'],
+ ['Workspace data','Postgres row-level security on doors, events and commands; the API\'s database role cannot bypass it'],
+ ['Roles','Valid roles per kind are enforced by foreign keys; only "gets alerts" roles may open doors; the last manager can\'t be removed'],
+ ['Face photos','Uploaded over HTTPS, kept only until the face worker has made the vectors (seconds), then deleted. A photo set that can\'t be used is deleted too'],
+ ['Plate and uniform photos','A plate photo is deleted as soon as it is read; uniform photos as soon as the fingerprints exist. The hub keeps the number, and 768-number fingerprints of clothes, not pictures of people'],
+ ['Face vectors','Stored on the hub per place, behind row-level security, and sent only to that place\'s doors. They are biometric data: get each person\'s consent before adding them. Removing a person, or their face, deletes the vectors from every door'],
+ ['In the app','Tokens in the iPhone Keychain or Android Keystore-backed storage. Android release builds refuse plain http unless built for Wi-Fi testing'],
+];
+$('sec').innerHTML=sec.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td></tr>`).join('');
+
+const dep=[
+ '<b>Start the hub:</b> in <code>deploy/</code> run <code>python setup.py --local</code> to test on your own Wi-Fi, or <code>python setup.py</code> for production (needs the MQTT certificate in <code>deploy/certs/</code>). It creates <code>.env</code> with fresh secrets, gives the hub its MQTT login, sets the database password and starts Postgres, Redis, Mosquitto, the API, the face worker and the vision worker. An existing hub: run <code>python setup.py upgrade</code> after copying the new files (it adds the new tables and restarts). Put the API behind HTTPS with a domain name before going live; the iPhone app requires it.',
+ '<b>Add the door in the app:</b> Overview → Add door. The app shows the door id and secret once, ready to copy.',
+ '<b>Let it use MQTT:</b> <code>python setup.py add-door &lt;id&gt; &lt;secret&gt;</code>.',
+ '<b>Configure the door unit:</b> copy <code>hub_client.py</code>, <code>face_sync.py</code> and <code>monitor_future.py</code> into <code>system/</code>, put the HUB_ lines into its <code>kairoz.env</code> (read automatically; exported values win), install <code>paho-mqtt</code>, and restart. The log shows "Connected mode" and the door appears Online in the app. On a local test network add <code>HUB_MQTT_TLS=0</code>. Also copy <code>dresscode.py</code> (the dress code; nothing new to install).',
+ '<b>Garage camera (optional):</b> copy <code>home_security.py</code> into <code>system/</code> and <code>yolo11n.onnx</code> into <code>models/</code>, run <code>pip install onnxruntime "fast-alpr[onnx]"</code>, wire the garage opener\'s button to a relay on GPIO 24, set <code>GARAGE_CAMERA=rpicam:1</code> (second camera port) or an <code>rtsp://</code> address in <code>kairoz.env</code>, and start <code>python -m system.home_security</code> as a second service. Add <code>database/garage_config.json</code> only to change defaults such as <code>garage_side</code>.',
+ '<b>Run the door as a service:</b> put the Telegram token and owner chat ids in <code>kairoz.env</code> too, then <code>sudo bash deploy/install_services.sh</code> (add <code>--garage</code> for the garage camera). It starts at boot, restarts after any crash and keeps the relay locked whenever the program is not running.',
+ '<b>Keep backups:</b> <code>python setup.py backup</code> every night (cron or Task Scheduler), and copy <code>deploy/backups/</code> to another machine. For Let\'s Encrypt, install <code>deploy/certs/renew-hook.sh</code> as certbot\'s deploy hook.',
+];
+$('deploySteps').innerHTML=dep.map(x=>`<li>${x}</li>`).join('');
+document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',async()=>{const t=$(b.dataset.copy).querySelector('code').textContent;try{await navigator.clipboard.writeText(t);b.textContent='Copied'}catch{b.textContent='Select and copy'}setTimeout(()=>b.textContent='Copy',1800)}));
+
+const tests=[
+ ['55','Backend tests','Real Postgres 16 and Redis: sign-in, token reuse, login and code lockouts, role rules, row-level security, de-duplication, fallback call, commands, 9 for faces, 7 for vehicles, plate reads, uniforms and door rules, and 6 for the heartbeat: offline once, back online once, older doors ignored, no false alarm after a hub restart.'],
+ ['17','End-to-end checks','Hub, Mosquitto over MQTTS and the Pi\'s hub_client together: alerts, Open, handled-at-door, offline outbox, one call only, untrusted broker refused.'],
+ ['24/24','Door + uniform check','The door program\'s own decision step with the real uniform model: 12 of 12 people in the required uniform let in, 0 of 12 in other clothes. With the old code: 0 of 12 let in.'],
+ ['5/5','Old-command check','Real broker: an Open tapped while the door was switched off was delivered when it came back and refused as too old; the door did not open.'],
+ ['8/8','Heartbeat check','Real Mosquitto over MQTTS and the door\'s own hub_client.py: beats every 10 s over MQTT, the door cut off, "offline" pushed 32 s later and only once, "back online" 0.5 s after it returned.'],
+ ['29','App tests','Token refresh, error messages, server address, sign-in, answering an alert, role-based screens, face upload and status, plate formatting, garage and uniform event titles, the Security tab on a phone-sized screen, and door online/offline status from heartbeats.'],
+ ['13/13','Garage + uniform check','Real models end to end: the hub read a plate from a photo, the garage camera opened once for that car driving in, a uniform was learned in 3 s, the rule reached the door over MQTTS, the door opened 10/10 times in uniform and stayed shut 15/15 times without it.'],
+ ['8/8','Real face check','12 door snapshots enrolled through the real app, real hub ArcFace and the door\'s FaceSync: the door\'s own recognizer named the person in 8 of 8 unseen snapshots and rejected the other person.'],
+ ['2','Browser runs','The built web app answers an alert and the door unit\'s open function fires; and adds a face with 12 photos until the app shows "Opens Front door".'],
+];
+$('tests').innerHTML=tests.map(t=>`<div class="num"><strong>${t[0]}</strong><span>${t[1]}</span><p>${t[2]}</p></div>`).join('');
+
+const changes=[
+ ['27 Dec 2026','Second production review: 9 more fixes. (1) The real Telegram bot token was written in system/alert_service.py and get_chat_id.py, and a Gmail app password in detection/face_detction_dnn.py: both are now read only from kairoz.env, and both must be revoked because they are in the Git history. The token was also written to logs/bot.log by the HTTP library\'s debug lines: those lines are off and any token-shaped text in a log is masked. (2) With a "Require uniform" rule, the door checked the uniform on an old or empty picture, so staff in uniform were never let in (0 of 12 in a test through the door program; 12 of 12 after the fix, 0 of 12 without the uniform). The door decision is now its own method with a test. (3) The door relay is set to locked on every exit, crash included. (4) New systemd services (deploy/install_services.sh): start at boot, restart 10 s after any crash or camera failure, and lock the relay before every start and after every stop, even after a hard crash; the garage relay is released by the same polarity rule the garage program uses. (5) A dead camera is reported at most once every 30 minutes, also as a new "Camera stopped" entry in the app. (6) A Telegram tap is accepted only from the chat the message was sent to. (7) Hub backups: python setup.py backup / restore, and upgrade backs up first. (8) Certificate renewal hook for Mosquitto. (9) .gitignore for the hub\'s secrets; a stuck call is retried after 15 minutes instead of 5, so a slow batch is never called twice. All tests and end-to-end checks pass again.'],
+ ['27 Dec 2026','Production review: 20 fixes. Sign-in: the 5-try limit on SMS codes never applied (each wrong try was rolled back), now it does; 5 wrong passwords lock an email for 15 minutes; unknown emails take as long as wrong passwords; a refresh re-sent within 30 s after a lost reply keeps the session. Doors: every Open/Deny carries its send time and the door refuses one older than 60 s, so an Open queued by the broker during a power cut can\'t open the door later; repeated deliveries run once; one event the hub refuses no longer blocks the door\'s outbox; the outbox is capped and backs off when the hub is down; the door relay timer uses a clock NTP can\'t move; the garage relay always releases. Hub: a Redis outage no longer stops pushes, and live updates reconnect by themselves; a slow phone can\'t hold up live updates for others; a face or uniform upload that crashes the worker is marked failed instead of blocking the queue; a call interrupted by a hub restart is retried once; doors aren\'t reported offline while the hub\'s own MQTT link is down; each API container has its own MQTT id; FCM tokens of uninstalled apps are removed and pushes go out in parallel; event data is limited to 16 KB and times without a zone count as UTC; door secrets are checked once per 5 minutes, not every call; the hub refuses to start with missing secrets. Deploy: health checks for the API and Redis, log size limits, the API only on 127.0.0.1 behind the HTTPS proxy (test mode keeps 8000 open), DVARA_CORS_ORIGINS. Update the hub before the doors. Tests: 55 backend (15 new), 29 app, all end-to-end checks pass.'],
+ ['24 Dec 2026','Door heartbeat. Each door unit now sends a heartbeat every 10 s (hub_client.py: over MQTT, or HTTPS without MQTT). The hub marks a door offline after 30 s of silence and pushes "Front door is offline" to the app once, then "back online" when beats return; no SIM card is needed at the door. New: sql/006_heartbeat.sql, app/heartbeat.py, POST /device/heartbeat, DVARA_HEARTBEAT_TIMEOUT_SECONDS. The broker ACL gained the heartbeat topic (copy deploy/mosquitto/acl, then python setup.py upgrade). The app shows "Offline since ..." on the door card and the two new notices in Activity.'],
+ ['24 Dec 2026','Garage camera and dress code. New on the door unit: system/home_security.py (cars, motorbikes, bicycles, number plates, direction toward the garage, garage relay on GPIO 24 with a 2-minute no-repeat guard, local log) and system/dresscode.py (uniform fingerprints; a door can require a uniform). monitor_future.py checks the dress code before the door relay; hub_client.py gained a "security_changed" nudge and a mode without MQTT for the garage program. Hub: sql/005_security.sql (5 tables and a door rule), vehicle, plate-read, uniform and door-rule endpoints, one sync endpoint for doors, and a vision worker that uses exact copies of the two door files. App: new Security tab (add vehicles by typing or from a photo, teach uniforms from 8-20 photos, dress code per door) and new Activity entries. setup.py upgrade adds the tables to an existing hub. The old plan to put the garage relay on GPIO 27 was dropped: 27 is the Register button.'],
+ ['23 Dec 2026','Setup made one command: deploy/setup.py (Windows, Mac, Linux) creates .env with secrets, adds the hub\'s MQTT login and starts everything; setup.py add-door replaces the bash script. New local test mode (plain MQTT 1883, no certificate) for your own Wi-Fi. The database password is set automatically on first start (sql/004). The door unit now reads kairoz.env itself.'],
+ ['22 Dec 2026','Faces added from the app: 12 guided photos, face-only people (students, gym members), hub face worker making vectors with the door\'s exact steps plus mirrored copies, photos deleted after use, every door synced over MQTTS, removal when a person leaves. New tables in sql/003_faces.sql, new face-worker service, new system/face_sync.py on the door. Fixed: python-multipart was missing from the hub\'s requirements.'],
+ ['22 Dec 2026','Demo mode added: the app can run with built-in sample data and no hub, for showing the product. The header says "Demo" instead of Live/Offline. Phone numbers are shown as +91 98765 43210.'],
+ ['22 Dec 2026','Android APK built. App package renamed from in.kairoz to com.kairoz.dvara on Android and iPhone, because "in" is a reserved word in Java and Android refuses it. The test APK allows plain http so it can reach a hub on your Wi-Fi; release builds for the Play Store refuse it.'],
+ ['22 Dec 2026','MQTT moved to MQTTS. The broker publishes only port 8883 with TLS; plain 1883 stays inside the docker network. Door units use TLS by default and verify the broker certificate; the hub can use TLS when the broker is on another machine. New end-to-end check: an untrusted broker is refused.'],
+ ['22 Dec 2026','Flutter app built: sign-in by phone code or email, workspaces, live alerts with Open and Deny, activity, people and roles, adding doors, server address setting. Web build serves its engine and font itself. App icon and name set for Android, iPhone and web.'],
+ ['22 Dec 2026','Hub: event lists and live messages now include the door id, so an alert can be answered on the right door.'],
+ ['Earlier','Pi connected to the hub: hub_client.py with offline outbox; alarm ladder reports when an alert is handled at the door; the hub skips its call for those.'],
+ ['Earlier','Hub created: sign-in, places and roles, doors, events, fallback calls, commands, live updates, row-level security.'],
+];
+$('changeLog').innerHTML=changes.map(c=>`<div><time>${c[0]}</time><span>${c[1]}</span></div>`).join('');
+
+const status=[
+ ['Built and tested','light-dark(#1f6b55,#4fb38f)',['Face unlock with two liveness checks (door unit)','Alarm ladder, Telegram and Exotel call (door unit)','Hub: sign-in, places, roles, doors, events, commands','Row-level security and role catalogue','Fallback phone call, one place at a time','Live updates over WebSocket','Pi ↔ hub link with offline outbox','App: sign-in, places, alerts, Open/Deny, history, people','Android, iPhone and web from one codebase','Android test APK (package com.kairoz.dvara)','Add faces from the app: 12 guided photos, hub-made vectors, every door updated','Garage camera: vehicles, plates, direction, garage relay (GPIO 24)','Uniforms taught from the app; per-door "Require uniform" rule','Door heartbeat every 10 s; offline and back-online notices in the app']],
+ ['Wired, needs setup','light-dark(#b45309,#f0a04b)',['Push notifications: hub side ready; app needs Firebase config files','SMS codes and calls: need Exotel account and DLT template','Production hub: domain, HTTPS certificate, and the MQTTS certificate in deploy/certs','iPhone build: needs a Mac with Xcode','Play Store release: needs your own signing key and https-only build','Existing hubs: run python setup.py upgrade once (adds the garage and uniform tables, starts the vision worker)','Garage camera: wire the opener to GPIO 24 and test plates and direction on your own driveway','Uniforms: teach them with photos from your own door camera, try with the rule off first','YOLO11n licence (AGPL-3.0) for a product you sell']],
+ ['Next to build','light-dark(#c2410c,#f08a4b)',['Video call and Talk from the app','Invite link so a person can add their own face','Escalation rules set in the app','Add cameras from the app','Open the garage from the app','Attendance, gym memberships and visitor invites']],
+];
+$('statusCols').innerHTML=status.map(c=>`<div class="col" style="--c:${c[1]}"><h3>${c[0]}</h3><ul>${c[2].map(x=>`<li>${x}</li>`).join('')}</ul></div>`).join('');
+}
+</script>
+</body>
+</html>
